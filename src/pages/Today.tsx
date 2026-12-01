@@ -172,7 +172,11 @@ export default function Today() {
 
   // Instant broadcast listener for real-time additions/edits/deletions across components
   useEffect(() => {
-    const handleSync = () => setCacheVersion((v) => v + 1);
+    const handleSync = () => {
+      // Re-sync local deleted set with persistent deleted IDs so restored/re-created habits reappear immediately
+      setDeletedHabitIds(getDeletedHabitIds());
+      setCacheVersion((v) => v + 1);
+    };
     window.addEventListener("dailyos_habits_updated", handleSync);
     window.addEventListener("dailyos_sleep_updated", handleSync);
     window.addEventListener("dailyos_mood_updated", handleSync);
@@ -297,8 +301,13 @@ export default function Today() {
   const allMoodLogs = useLiveQuery(() => db.mood_logs.toArray(), []) ?? [];
   const allReflections = useLiveQuery(() => db.reflections.toArray(), []) ?? [];
 
-  // Optimistic overrides for 0ms buttery-smooth UI feedback
+  // Optimistic overrides keyed by `${habitId}_${date}` for 0ms feedback without cross-date bleed
   const [optimisticOverrides, setOptimisticOverrides] = useState<Map<string, number>>(new Map());
+
+  // Clear stale optimistic overrides when switching dates so states never get stuck
+  useEffect(() => {
+    setOptimisticOverrides(new Map());
+  }, [date]);
 
   // User-toggled full-width habit tiles (persisted in localStorage)
   const [fullWidthHabits, setFullWidthHabits] = useState<Set<string>>(() => {
@@ -1827,7 +1836,7 @@ export default function Today() {
               const habitLogs = logsByHabit.get(h.id) ?? new Map();
               const doneCount = goalDaysDone(habitLogs, date);
               const isWeekDone = doneCount >= h.goalDays;
-              const habitStreak = streakDays(habitLogs, h.goalDays, date, getHabitCreatedDate(h.createdAt));
+              const habitStreak = streakDays(habitLogs, h.goalDays, date, getHabitCreatedDate(h.createdAt), usedFreezeDates);
               const svgPath = getIconPath(h.icon);
 
               // Subtitle

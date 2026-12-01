@@ -193,12 +193,19 @@ export function notifyDbChange(type: "change" | "clear" = "change"): void {
 }
 
 export async function deduplicateHabits(): Promise<void> {
-  const habits = await db.habits.toArray();
+  // Strict invariant: ONLY deduplicate ACTIVE habits.
+  // An archived/soft-deleted habit with the same name MUST NEVER cause a newly
+  // created active habit to be deleted!
+  const activeHabits = (await db.habits.toArray())
+    .filter((h) => h.isActive !== false)
+    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+
   const seen = new Set<string>();
   const toDelete: string[] = [];
 
-  for (const h of habits) {
+  for (const h of activeHabits) {
     const key = h.name.trim().toLowerCase();
+    if (!key) continue;
     if (seen.has(key)) {
       toDelete.push(h.id);
     } else {
@@ -251,11 +258,7 @@ export async function loadStarterHabits(): Promise<number> {
       added++;
     }
   }
-  const deleted = getDeletedHabitIds();
-  DEFAULT_HABITS.forEach((h) => deleted.delete(h.id));
-  try {
-    sessionStorage.setItem("dailyos_deleted_habit_ids", JSON.stringify(Array.from(deleted)));
-  } catch {}
+  DEFAULT_HABITS.forEach((h) => clearHabitDeletedMark(h.id));
   notifyDbChange("change");
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("dailyos_habits_updated"));

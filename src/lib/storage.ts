@@ -6,9 +6,17 @@
 export const LEGACY_STORAGE_PREFIXES = ["dailyos:", "dailyos_"] as const;
 export const CLEAN_SLATE_KEY = "dailyos_cleaned_v2";
 
+const PROTECTED_KEYS = new Set([
+  CLEAN_SLATE_KEY,
+  "dailyos_theme",
+  "dailyos_habits_cache_v1",
+  "dailyos_deleted_habits_v1",
+  "dailyos_habit_full_widths",
+]);
+
 /**
  * Purges all localStorage keys starting with dailyos: or dailyos_
- * If force is false, it runs as an initialization clean-slate that preserves current session flags.
+ * If force is false, it runs as an initialization clean-slate that preserves current session flags and active caches.
  */
 export function purgeLegacyStorage(force: boolean = false): { count: number; purgedKeys: string[] } {
   if (typeof window === "undefined" || !window.localStorage) {
@@ -26,7 +34,7 @@ export function purgeLegacyStorage(force: boolean = false): { count: number; pur
       if (key) {
         const matches = LEGACY_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix));
         if (matches) {
-          if (!force && (key === CLEAN_SLATE_KEY || key === "dailyos_theme")) {
+          if (!force && PROTECTED_KEYS.has(key)) {
             continue;
           }
           candidates.push(key);

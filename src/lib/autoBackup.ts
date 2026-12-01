@@ -128,9 +128,12 @@ export async function triggerImmediateAutoBackup(): Promise<boolean> {
   return false;
 }
 
+const AUTO_RESTORE_DONE_KEY = "habbitrack_initial_restore_checked_v1";
+
 /**
  * Checks on startup if current installation is empty, and automatically restores
- * data if a device auto-backup is found from a previous installation on the same device.
+ * data ONLY ONCE on a genuine fresh install if a device auto-backup is found.
+ * Never resurrects habits after the user has intentionally deleted them or cleared data.
  */
 export async function checkAndRestoreAutoBackup(): Promise<{
   restored: boolean;
@@ -138,8 +141,18 @@ export async function checkAndRestoreAutoBackup(): Promise<{
   logsCount?: number;
 }> {
   try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      if (window.localStorage.getItem(AUTO_RESTORE_DONE_KEY) === "true") {
+        return { restored: false };
+      }
+    }
+
     const habitCount = await db.habits.count();
     const logCount = await db.habit_logs.count();
+
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(AUTO_RESTORE_DONE_KEY, "true");
+    }
 
     // Only restore if user has NO habits and NO logs (fresh install or clean reinstall)
     if (habitCount === 0 && logCount === 0) {

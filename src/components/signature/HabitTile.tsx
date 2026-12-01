@@ -90,11 +90,21 @@ export function HabitTile({
 
   return (
     <div
-      onClick={onToggle}
+      onClick={(e) => {
+        // Strict click-isolation invariant: any tap inside the 3-dot menu button
+        // must NEVER toggle the habit state or alter streaks.
+        if ((e.target as HTMLElement | null)?.closest?.('[data-habit-menu-btn="true"]')) {
+          return;
+        }
+        onToggle?.();
+      }}
       className={`habit-tile-root ${className}`}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('[data-habit-menu-btn="true"]')) {
+          return;
+        }
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onToggle?.();
@@ -170,13 +180,22 @@ export function HabitTile({
           {onMenuClick && (
             <button
               type="button"
+              data-habit-menu-btn="true"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+              }}
               onClick={(e) => {
+                e.preventDefault();
                 e.stopPropagation();
                 onMenuClick();
               }}
               style={{
-                width: "28px",
-                height: "28px",
+                width: "34px",
+                height: "34px",
+                margin: "-3px -3px -3px 2px",
                 borderRadius: "50%",
                 border: "none",
                 background: state === 2 ? "rgba(255,255,255,0.2)" : "var(--tint, rgba(0,0,0,0.05))",
@@ -186,14 +205,13 @@ export function HabitTile({
                 justifyContent: "center",
                 cursor: "pointer",
                 padding: 0,
-                marginLeft: "2px",
                 flexShrink: 0,
-                opacity: 0.85,
+                opacity: 0.9,
                 transition: "opacity 0.15s ease",
               }}
               aria-label={`Options for ${name}`}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <circle cx="12" cy="5" r="2.2" />
                 <circle cx="12" cy="12" r="2.2" />
                 <circle cx="12" cy="19" r="2.2" />

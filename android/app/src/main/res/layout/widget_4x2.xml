@@ -7,13 +7,14 @@
     android:background="@drawable/widget_bg_light"
     android:padding="12dp">
 
-    <!-- Left Section: H Logo + Streak -->
+    <!-- Left Section: H Logo + Streak (uses only LinearLayout + TextView, proven safe on all Android launchers) -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="0.32"
+        android:layout_weight="1"
         android:gravity="center"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingEnd="8dp">
 
         <TextView
             android:id="@+id/widget_4x2_logo"
@@ -51,54 +52,45 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Divider Line (ImageView is @RemoteView-safe unlike View) -->
-    <ImageView
-        android:id="@+id/widget_4x2_divider"
-        android:layout_width="1dp"
-        android:layout_height="match_parent"
-        android:background="#E2E8F0"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
-        android:contentDescription="@null" />
-
     <!-- Right Section: Today's Top 3 -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="0.68"
-        android:paddingStart="12dp"
+        android:layout_weight="2"
+        android:paddingStart="10dp"
         android:gravity="center_vertical"
         android:orientation="vertical">
 
-        <RelativeLayout
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp">
+            android:layout_marginBottom="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/widget_4x2_title"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
+                android:layout_weight="1"
                 android:text="Today's Top 3"
                 android:textColor="#0F172A"
-                android:textSize="12.5sp"
-                android:textStyle="bold" />
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:singleLine="true"
+                android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/widget_4x2_add"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
                 android:background="@drawable/widget_logo_bg"
                 android:text="+"
                 android:textColor="#0D7B6C"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:gravity="center" />
-        </RelativeLayout>
+        </LinearLayout>
 
         <!-- Habit 1 -->
         <LinearLayout
@@ -127,7 +119,7 @@
                 android:layout_marginStart="6dp"
                 android:text="Add your first habit"
                 android:textColor="#334155"
-                android:textSize="12.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:singleLine="true"
                 android:ellipsize="end" />
@@ -160,7 +152,7 @@
                 android:layout_marginStart="6dp"
                 android:text=""
                 android:textColor="#334155"
-                android:textSize="12.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:singleLine="true"
                 android:ellipsize="end" />
@@ -193,7 +185,7 @@
                 android:layout_marginStart="6dp"
                 android:text=""
                 android:textColor="#334155"
-                android:textSize="12.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:singleLine="true"
                 android:ellipsize="end" />

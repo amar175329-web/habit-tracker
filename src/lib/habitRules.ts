@@ -145,28 +145,52 @@ export function streakDays(
   };
 
   let done = 0;
+  let firstDoneInWeekMs: number | null = null;
   const start = weekStart(today);
   for (let d = start; d <= today; d = fromMs(toMs(d) + DAY_MS)) {
-    if (getState(d) >= 1) done++;
+    if (getState(d) >= 1) {
+      done++;
+      if (firstDoneInWeekMs === null) {
+        firstDoneInWeekMs = toMs(d);
+      }
+    }
   }
 
   let weeklyStreak = 0;
   if (done + (7 - idx) >= goalDays) {
-    let days = 0;
     const thisStart = weekStart(today);
     const startMs = toMs(firstDate);
 
-    days += Math.min(idx, Math.floor((toMs(today) - Math.max(startMs, toMs(thisStart))) / DAY_MS) + 1);
-
+    // Count contiguous qualifying previous weeks first
+    let prevWeekDays = 0;
     for (let ws = toMs(thisStart) - 7 * DAY_MS; ws + 6 * DAY_MS >= startMs; ws -= 7 * DAY_MS) {
       let n = 0;
       for (let k = 0; k < 7; k++) {
         if (getState(fromMs(ws + k * DAY_MS)) >= 1) n++;
       }
       if (n < goalDays) break;
-      days += 7 - Math.max(0, Math.floor((startMs - ws) / DAY_MS));
+      prevWeekDays += 7 - Math.max(0, Math.floor((startMs - ws) / DAY_MS));
     }
-    weeklyStreak = days;
+
+    // Strict invariant: a habit with ZERO completions in the current week AND
+    // zero qualifying prior weeks MUST NEVER get a phantom streak (e.g. 1d on Mon/Tue).
+    if (done === 0 && prevWeekDays === 0) {
+      weeklyStreak = 0;
+    } else if (prevWeekDays > 0) {
+      // Streak carried over from previous qualifying week(s):
+      // If user has done at least 1 day this week, include elapsed days this week;
+      // if user hasn't ticked yet this week, preserve prevWeekDays without inflating uncompleted days.
+      const thisWeekDays =
+        done > 0
+          ? Math.min(idx, Math.floor((toMs(today) - Math.max(startMs, toMs(thisStart))) / DAY_MS) + 1)
+          : 0;
+      weeklyStreak = prevWeekDays + thisWeekDays;
+    } else {
+      // First qualifying week (done > 0, prevWeekDays === 0):
+      // Count days from the first completed/frozen day in this week up to today.
+      const effectiveStartMs = Math.max(startMs, firstDoneInWeekMs ?? toMs(today));
+      weeklyStreak = Math.max(1, Math.floor((toMs(today) - effectiveStartMs) / DAY_MS) + 1);
+    }
   }
 
   const consecutive = calculateConsecutiveStreak(logs, today, firstDate, freezes);
