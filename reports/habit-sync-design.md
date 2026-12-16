@@ -1,12 +1,11 @@
 # Web aur phone data sync: design note (sirf design, code nahi)
 
 ## Owner ke faisle
-1. Naya Supabase project nahi; kuch naya connect nahi karna.
+1. Habit data **Jarvis ke Supabase project** me jayega (naya project nahi, Turso nahi).
 2. App ka saara data sync hoga.
+3. Abhi sirf design aur SQL proposal (`reports/habit-sync.proposal.sql`, apply **nahi** hua). Sync code nahi.
 
-## Pehle ek baat: app me abhi Supabase hai hi nahi
-Tracked code, `dist` bundle aur repo ke APK me Supabase ka koi zikr nahi; app sirf `VITE_LOCAL_ONLY` env padhta hai. Cloud ke naam par app me Turso hai (server `worker/` aur Data & Backup ke fields). Pichhle note me `VITE_SUPABASE_URL` sirf prastaav tha. Vercel dashboard ke env check nahi kiye.
-**Code se pehle owner bataye ki kaunsa maujooda Supabase project.** Agar wo Jarvis wala hai to Preview aur Production ek hi DB hain: SQL sirf `reports/*.proposal.sql` me.
+App me abhi Supabase juda nahi hai; code ke waqt `VITE_SUPABASE_URL` aur `VITE_SUPABASE_ANON_KEY` (Jarvis project wale) habit app ke env me owner daalega. Values repo ya chat me nahi.
 
 ## Aaj ki halat
 - Web aur phone ka data alag-alag IndexedDB me hai; aapas me kuch nahi jata (sirf Export/Import).
@@ -50,7 +49,18 @@ Niyam: nayi key ya store bane to is list me "sync / nahi" tay karo.
 
 ## Sync ka tarika
 App khulte waqt aur badlav ke kuch second baad: pull, merge, push.
-Table: `habit_sync_rows (user_id, kind, key, data jsonb, updated_at, deleted bool, server_updated_at)`, PK `(user_id, kind, key)`. `kind` = store ya key ka naam. `server_updated_at` trigger bharta hai; pull usi se.
+Alag `habit_*` tables; Jarvis ki maujooda kisi table ko nahi chhuna. Sab ka ek hi shape: `(user_id, key, data jsonb, updated_at, deleted, server_updated_at)`, PK `(user_id, key)`. `server_updated_at` trigger bharta hai; pull usi se (thoda overlap rakh kar).
+
+| Table | Kya | `key` |
+|---|---|---|
+| `habit_habits` | habits | id |
+| `habit_logs` | habit_logs | `habitId_date` |
+| `habit_sleep_logs` | sleep_logs | date |
+| `habit_mood_logs` | mood_logs | date |
+| `habit_reflections` | reflections | date |
+| `habit_edit_passes` | edit_passes | id |
+| `habit_streak_freezes` | streak_freezes | month id |
+| `habit_prefs` | `auto_backup_enabled` aur "Sync haan" wali localStorage keys | setting/key naam |
 
 ### Zaroori niyam
 - **Har record me `updatedAt`.** Pehle habits, settings, edit_passes aur sync hone wali localStorage keys me jodo (Dexie version 3). Purane record: `createdAt`/`used_at`, warna migration ka time.
@@ -60,10 +70,12 @@ Table: `habit_sync_rows (user_id, kind, key, data jsonb, updated_at, deleted boo
 - `Clear all data` sirf is device ka; cloud mitane ka alag button.
 
 ## Suraksha
-- **Login ke bina koi data na padh sake, na likh sake:** table par RLS on, policy `auth.uid() = user_id` aur sirf owner ka account. anon role ko koi policy nahi. Signup band. Login email OTP code se.
-- RLS test: bina login aur doosre user, dono ko 0 rows aur insert fail.
-- App me sirf anon key; service_role kabhi nahi. Koi server endpoint bina login ke data na chhue.
-- Sleep, mood, reflections private hain: sync me aayenge (owner ka faisla), par logs ya kisi AI model ko kabhi nahi.
+- **Har `habit_*` table par RLS.** Sirf Supabase Auth se login wala user apni rows padh/likh sake (`user_id = auth.uid()`); anonymous sign-in bhi bahar.
+- **Akeli anon key se kuch nahi khulta:** `anon` role se saare grants hata diye gaye hain.
+- Project me naya signup band rakho (ye setting Jarvis par bhi lagti hai; badalne se pehle jaanch lo). Signup khula ho to anjaan user owner ka data nahi padh sakta, par apni rows likh sakta hai.
+- App public hogi to Jarvis ka URL aur anon key bundle me dikhenge. Code se pehle jaancho ki Jarvis ki maujooda tables par RLS sirf "logged in hai" par bharosa to nahi karta.
+- App me service_role kabhi nahi. Koi server endpoint bina login ke data na chhue.
+- Sleep, mood, reflections private hain: sync honge (owner ka faisla), par logs ya kisi AI model ko kabhi nahi. Jarvis in tables ko padhe, ye is design me nahi hai.
 - Public PWA (`VITE_LOCAL_ONLY`) me sync band rahe.
 
 ## Update se pehle Export backup
@@ -74,4 +86,4 @@ Table: `habit_sync_rows (user_id, kind, key, data jsonb, updated_at, deleted boo
 **Kami:** aaj ka Export sirf IndexedDB aur deleted ids leta hai; custom emotions, reminders jaisi localStorage keys nahi. Sync se pehle Export me ye jodni hongi. Purani backup files me cloud token ho sakta hai: unhe share mat karo.
 
 ## Kaam ka kram
-1. Export me baaki keys. 2. updatedAt + tombstone (tests). 3. SQL proposal + RLS test. 4. Login + merge + "last synced". 5. APK build (owner).
+1. Export me baaki keys. 2. updatedAt + tombstone (tests). 3. SQL proposal apply (owner ki haan ke baad) + asli project par RLS jaanch. 4. Login + merge + "last synced". 5. APK build (owner).

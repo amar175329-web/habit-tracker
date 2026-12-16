@@ -1,6 +1,6 @@
 # Habit-Fix: final report (branch fix/web-parity)
 
-Code head: `5597bc2`, design note: `dac2739` (is report ka commit in ke upar hai). `main` par kuch push nahi.
+Code head: `5597bc2` (uske baad sirf `reports/` badla hai). `main` par kuch push nahi.
 
 ## SECURITY (abhi live par khula hai)
 - `/api/purge-all-data` **aur** `/api/purge-all-logs` bina login ke data mitate the. **Dono endpoint hata diye** (login/secret nahi lagaya). App se purge-all-data ki call bhi hata di.
@@ -24,6 +24,7 @@ Code head: `5597bc2`, design note: `dac2739` (is report ka commit in ke upar hai
 | build | pass (bada chunk warning) |
 | gitleaks (ea451ae..dac2739) | 0 hit |
 | 390px UI, nakli API | 5 pass, 1 FAIL (neeche) |
+| SQL proposal RLS (memory wala PGlite, nakli `auth`) | 74/74 pass |
 
 390px FAIL: web par 2 page errors `"AppTheme" plugin is not implemented on web` (`src/lib/theme.tsx`). `main` me bhi ye code hai; test ke baaki flow par asar nahi dikha. Fix nahi kiya.
 
@@ -32,9 +33,10 @@ Code head: `5597bc2`, design note: `dac2739` (is report ka commit in ke upar hai
 - Purane Playwright e2e (`e2e/dailyos.spec.ts`): wo login screen maangte hain jo App ke routes me nahi.
 - `check --base`, `test:all`, `check:bundle`, packages/db, packages/memory, worker/jobs: is repo me hain hi nahi.
 - gitleaks poori history par nahi chalaya.
+- SQL asli Supabase par nahi chala; Jarvis ki maujooda tables ki RLS policies audit nahi ki.
 
 ## Adhoora / dhyan dene layak
-- **Sync ka Supabase project:** app me abhi Supabase hai hi nahi (sirf Turso). Owner batayein kaunsa maujooda project.
+- Sync: owner ne Jarvis ka Supabase project chuna. Sirf design + `reports/habit-sync.proposal.sql` bana; **apply nahi hua**, sync code nahi.
 - "Sync now" kuch upload kiye bina "Sync Successful" dikhata hai aur outbox saaf karta hai. Fix nahi kiya.
 - Export me custom emotions aur reminder settings jaisi localStorage keys nahi hain.
 - Purani backup files me cloud token ho sakta hai: share mat karo.
