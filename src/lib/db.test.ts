@@ -4,6 +4,10 @@ import {
   DailyOSDatabase,
   DEFAULT_HABITS,
   type DailyOSExport,
+  db,
+  clearAllData,
+  exportAllData,
+  importAllData,
 } from "./db";
 
 describe("DailyOS Dexie Database Layer", () => {
@@ -158,5 +162,25 @@ describe("DailyOS Dexie Database Layer", () => {
     const passByDate = await testDb.edit_passes.where("date").equals(pastDate).first();
     expect(passByDate).toBeDefined();
     expect(passByDate?.id).toBe(editPassId);
+  });
+});
+
+describe("backup export/import", () => {
+  it("round-trips habits and logs, and never writes the cloud token into the backup", async () => {
+    await clearAllData();
+    await db.habits.put({ id: "h1", name: "Read", icon: "book", isActive: true, sort: 1 } as any);
+    await db.habit_logs.put({ id: "h1_2026-01-01", habitId: "h1", date: "2026-01-01", state: 2 } as any);
+    await db.settings.put({ key: "turso_token", value: "fake-token-for-test" });
+    await db.settings.put({ key: "turso_verified", value: "true" });
+    await db.settings.put({ key: "auto_backup_enabled", value: "true" });
+
+    const backup = JSON.parse(JSON.stringify(await exportAllData()));
+    expect(JSON.stringify(backup)).not.toContain("fake-token-for-test");
+    expect(backup.settings.map((s: any) => s.key)).toEqual(["auto_backup_enabled"]);
+
+    await clearAllData();
+    await importAllData(backup);
+    expect((await db.habits.get("h1"))?.name).toBe("Read");
+    expect((await db.habit_logs.get("h1_2026-01-01"))?.state).toBe(2);
   });
 });

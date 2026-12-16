@@ -134,37 +134,6 @@ app.get("/api/health", async (c) => {
   });
 });
 
-// Purge all data including habits and all logs from Turso Cloud for complete clean slate
-app.all("/api/purge-all-data", async (c) => {
-  const database = getDb(c);
-  await ensureDbInitialized(database);
-  try {
-    await database.prepare("DELETE FROM habits").run().catch(() => {});
-    await database.prepare("DELETE FROM habit_logs").run().catch(() => {});
-    await database.prepare("DELETE FROM sleep_logs").run().catch(() => {});
-    await database.prepare("DELETE FROM mood_logs").run().catch(() => {});
-    await database.prepare("DELETE FROM daily_logs").run().catch(() => {});
-    return c.json({ ok: true, message: "All data and habits wiped completely from Turso" });
-  } catch (err: any) {
-    return c.json({ error: String(err?.message || err) }, 500);
-  }
-});
-
-// Purge all logs, keeping habits intact
-app.all("/api/purge-all-logs", async (c) => {
-  const database = getDb(c);
-  await ensureDbInitialized(database);
-  try {
-    await database.prepare("DELETE FROM habit_logs").run().catch(() => {});
-    await database.prepare("DELETE FROM sleep_logs").run().catch(() => {});
-    await database.prepare("DELETE FROM mood_logs").run().catch(() => {});
-    await database.prepare("DELETE FROM daily_logs").run().catch(() => {});
-    return c.json({ ok: true, message: "All logs wiped, habits preserved" });
-  } catch (err: any) {
-    return c.json({ error: String(err?.message || err) }, 500);
-  }
-});
-
 // Auth — login (public)
 app.post("/api/auth/login", async (c) => {
   let body: any = {};

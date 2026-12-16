@@ -1,6 +1,5 @@
 import Dexie, { type Table } from "dexie";
 import { getLocalTodayStr, getLocalIsoString } from "./date";
-import { IS_LOCAL_ONLY } from "./envMode";
 import { isHabitEditable, isReflectionEditable, isSleepOrMoodEditable, weekStart } from "./habitRules";
 
 export interface Habit {
@@ -286,13 +285,6 @@ export async function clearAllData(): Promise<void> {
       await db.streak_freezes.clear();
     }
   );
-
-  // Trigger server-side complete data purge if hosted (strictly disabled in VITE_LOCAL_ONLY mode)
-  try {
-    if (!IS_LOCAL_ONLY && typeof window !== "undefined" && window.location && window.location.origin?.startsWith("http")) {
-      fetch("/api/purge-all-data", { method: "POST" }).catch(() => {});
-    }
-  } catch {}
 
   if (typeof window !== "undefined" && window.localStorage) {
     const currentTheme = window.localStorage.getItem("dailyos_theme") || window.localStorage.getItem("theme") || "light";
@@ -863,7 +855,8 @@ export async function exportAllData(): Promise<DailyOSExport> {
     sleep_logs,
     mood_logs,
     reflections,
-    settings,
+    // The cloud token must never end up in a backup file on shared storage.
+    settings: settings.filter((s) => s.key !== "turso_token" && s.key !== "turso_verified"),
     edit_passes,
     streak_freezes,
   };

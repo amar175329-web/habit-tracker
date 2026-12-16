@@ -269,3 +269,18 @@ describe("Worker API — Phase 2", () => {
     expect(noAuthSleep.status).toBe(401);
   });
 });
+
+describe("purge endpoints are removed", () => {
+  it.each(["/api/purge-all-data", "/api/purge-all-logs"])("%s is gone and deletes nothing", async (path) => {
+    const db = createMockD1();
+    await db.prepare("INSERT INTO daily_logs (id, date, content, updated_at) VALUES ('d1','2026-01-01','x','x')").run();
+
+    for (const method of ["GET", "POST", "DELETE"]) {
+      const res = await app.request(path, { method }, { ...TEST_ENV, DB: db } as any);
+      expect(res.status).toBe(404);
+    }
+
+    const row: any = await db.prepare("SELECT (SELECT COUNT(*) FROM habits) AS h, (SELECT COUNT(*) FROM daily_logs) AS d").first();
+    expect(row).toMatchObject({ h: 5, d: 1 });
+  });
+});

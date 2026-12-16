@@ -174,7 +174,12 @@ export default function Today() {
   useEffect(() => {
     const handleSync = () => {
       // Re-sync local deleted set with persistent deleted IDs so restored/re-created habits reappear immediately
-      setDeletedHabitIds(getDeletedHabitIds());
+      // Keep the same Set when nothing changed: a new one re-runs the cache-sync effect,
+      // which dispatches this event again (endless render loop, navigation never paints).
+      setDeletedHabitIds((prev) => {
+        const next = getDeletedHabitIds();
+        return next.size === prev.size && [...next].every((id) => prev.has(id)) ? prev : next;
+      });
       setCacheVersion((v) => v + 1);
     };
     window.addEventListener("dailyos_habits_updated", handleSync);
@@ -938,14 +943,17 @@ export default function Today() {
       await setSetting("last_backup_time", nowIso);
       const filename = `habbitrack-backup-${dateStr}.json`;
       const blob = new Blob([jsonStr], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // The Android WebView ignores anchor downloads, so use the native bridge there.
+      if (!(window as any).AndroidTheme?.saveJsonFile?.(filename, jsonStr)) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
       setModalConfig({
         isOpen: true,
         title: "Backup Saved!",
