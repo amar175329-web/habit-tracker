@@ -12,6 +12,7 @@ const PROTECTED_KEYS = new Set([
   "dailyos_habits_cache_v1",
   "dailyos_deleted_habits_v1",
   "dailyos_habit_full_widths",
+  "dailyos_custom_emotions_v1",
 ]);
 
 /**

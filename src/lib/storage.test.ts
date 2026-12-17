@@ -36,3 +36,11 @@ describe("purgeLegacyStorage", () => {
     expect(localStorage.getItem(CLEAN_SLATE_KEY)).toBe("true");
   });
 });
+
+describe("purgeLegacyStorage aur user ka data", () => {
+  it("apne banaye emotions har app start par nahi mitte", () => {
+    localStorage.setItem("dailyos_custom_emotions_v1", "[1]");
+    purgeLegacyStorage(false);
+    expect(localStorage.getItem("dailyos_custom_emotions_v1")).toBe("[1]");
+  });
+});
