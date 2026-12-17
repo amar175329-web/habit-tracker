@@ -7,6 +7,7 @@ import { ThemeProvider } from "./lib/theme";
 import { queryClient as qc } from "./lib/queryClient";
 import { initDatabase, purgeLegacyStorage, db, type MoodLog } from "./lib/db";
 import { checkAndRestoreAutoBackup } from "./lib/autoBackup";
+import { quietly } from "./lib/syncMeta";
 import { BottomNav as BottomNavPrimitive } from "./components/primitives/BottomNav";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
@@ -99,7 +100,10 @@ export default function App() {
     // Purge stale legacy storage keys (preserving saved theme) and initialize Dexie store on startup
     purgeLegacyStorage();
     // Clean up any legacy unconfirmed auto-seeded default mood logs
-    db.mood_logs.filter((m: MoodLog) => !m.changeCount || m.changeCount === 0).delete().catch(() => {});
+    // quietly: ye safai is device ki hai, cloud par delete nahi banta
+    quietly(db, ["mood_logs"], () =>
+      db.mood_logs.filter((m: MoodLog) => !m.changeCount || m.changeCount === 0).delete()
+    ).catch(() => {});
     initDatabase()
       .then(() => {
         checkAndRestoreAutoBackup().catch(() => {});

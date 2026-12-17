@@ -1,6 +1,10 @@
 import Dexie, { type Table } from "dexie";
 import { getLocalTodayStr, getLocalIsoString } from "./date";
 import { isHabitEditable, isReflectionEditable, isSleepOrMoodEditable, weekStart } from "./habitRules";
+import {
+  installSyncTracking, quietly, metaRow, nextStamp, EPOCH, RECORD_STORES,
+  PREF_KEYS, SECRET_KEYS, SYNC_SETTINGS, type SyncMeta,
+} from "./syncMeta";
 
 export interface Habit {
   id: string;
@@ -15,6 +19,7 @@ export interface Habit {
   startTime?: string; // "HH:MM" e.g. "07:00"
   endTime?: string; // "HH:MM" e.g. "07:30"
   reminderTime?: string; // "HH:MM" e.g. "06:55"
+  updatedAt?: string; // sync: har write par apne aap (syncMeta)
 }
 
 export interface HabitLog {
@@ -52,6 +57,7 @@ export interface Reflection {
 export interface Setting {
   key: string;
   value: string;
+  updatedAt?: string;
 }
 
 export interface EditPass {
@@ -59,6 +65,7 @@ export interface EditPass {
   week_start: string;
   date: string;
   used_at: string;
+  updatedAt?: string;
 }
 
 export interface StreakFreeze {
@@ -90,6 +97,7 @@ export interface DailyOSExport {
   settings: Setting[];
   edit_passes?: EditPass[];
   streak_freezes?: StreakFreeze[];
+  prefs?: Record<string, string>; // sync wali localStorage keys
 }
 
 export const DEFAULT_HABITS: Habit[] = [
@@ -150,6 +158,7 @@ export class DailyOSDatabase extends Dexie {
   outbox!: Table<OutboxItem, number>;
   edit_passes!: Table<EditPass, string>;
   streak_freezes!: Table<StreakFreeze, string>;
+  sync_meta!: Table<SyncMeta, string>;
 
   constructor(dbName = "habittracker_db") {
     super(dbName);
@@ -166,7 +175,54 @@ export class DailyOSDatabase extends Dexie {
       edit_passes: "id, week_start, date, used_at",
       streak_freezes: "id, month, updatedAt",
     });
+    // v3: sync. Sirf jodta hai; koi record mitata ya badalta nahi (updatedAt bharne ke siwa).
+    this.version(3)
+      .stores({ sync_meta: "id, table, dirty" })
+      .upgrade(migrateToV3);
+    installSyncTracking(this);
   }
+}
+
+const validIso = (...candidates: unknown[]): string => {
+  for (const c of candidates) {
+    const t = typeof c === "string" ? Date.parse(c) : NaN;
+    if (!Number.isNaN(t)) return new Date(t).toISOString();
+  }
+  return new Date().toISOString();
+};
+
+/** purane record ka updatedAt: apna, warna archive/create/use ka waqt, warna abhi */
+const recordStamp = (r: any): string => validIso(r.updatedAt, r.archivedAt, r.createdAt, r.used_at);
+
+async function migrateToV3(tx: any): Promise<void> {
+  const data: Record<string, any[]> = {};
+  for (const store of [...RECORD_STORES, "settings"]) data[store] = await tx.table(store).toArray();
+
+  try {
+    // update se pehle ka snapshot (best effort: storage bhara ho to chhod do)
+    localStorage.setItem(
+      "habit_sync_pre_v3_backup",
+      JSON.stringify({ version: 1, ...data, settings: data.settings.filter((s) => !SECRET_KEYS.includes(s.key)) })
+    );
+  } catch {}
+
+  const metas: SyncMeta[] = [];
+  for (const store of RECORD_STORES) {
+    const pk = tx.table(store).schema.primKey.keyPath as string;
+    const rows = data[store].map((r) => ({ ...r, updatedAt: recordStamp(r) }));
+    await tx.table(store).bulkPut(rows);
+    rows.forEach((r) => metas.push(metaRow(store, r[pk], r.updatedAt)));
+  }
+  // setting me waqt tha hi nahi: EPOCH, taaki cloud ki value ho to wahi jeete
+  data.settings
+    .filter((s) => SYNC_SETTINGS.includes(s.key))
+    .forEach((s) => metas.push(metaRow("prefs", s.key, EPOCH)));
+
+  const have = new Set(data.habits.map((h) => h.id));
+  getDeletedHabitIds().forEach((id) => {
+    if (!have.has(id)) metas.push(metaRow("habits", id, EPOCH, true));
+  });
+  await tx.table("sync_meta").bulkPut(metas);
 }
 
 export const db = new DailyOSDatabase();
@@ -241,7 +297,8 @@ export async function initDatabase(seedZero = true): Promise<void> {
       }
     }
   }
-  await deduplicateHabits().catch(() => {});
+  // cloud se jude device par auto-dedup band: merge ke baad koi habit apne aap chhupni nahi chahiye
+  if (!(await db.sync_meta.get("_state|link"))) await deduplicateHabits().catch(() => {});
 }
 
 /**
@@ -270,9 +327,9 @@ export async function loadStarterHabits(): Promise<number> {
  * (clean slate: 0 habits, 0 logs, 0 reflections, 0 settings)
  */
 export async function clearAllData(): Promise<void> {
-  await db.transaction(
-    "rw",
-    [db.habits, db.habit_logs, db.sleep_logs, db.mood_logs, db.reflections, db.settings, db.outbox, db.edit_passes, db.streak_freezes],
+  await quietly(
+    db,
+    ["habits", "habit_logs", "sleep_logs", "mood_logs", "reflections", "settings", "outbox", "edit_passes", "streak_freezes"],
     async () => {
       await db.habits.clear();
       await db.habit_logs.clear();
@@ -283,6 +340,7 @@ export async function clearAllData(): Promise<void> {
       await db.outbox.clear();
       await db.edit_passes.clear();
       await db.streak_freezes.clear();
+      await db.sync_meta.clear(); // cursor aur login-link bhi: cloud data jaisa ka taisa rehta hai
     }
   );
 
@@ -314,17 +372,14 @@ export async function clearAllData(): Promise<void> {
  * preserving habit definitions.
  */
 export async function clearAllEntries(): Promise<void> {
-  await db.transaction(
-    "rw",
-    [db.habit_logs, db.sleep_logs, db.mood_logs, db.reflections, db.outbox],
-    async () => {
+  await quietly(db, ["habit_logs", "sleep_logs", "mood_logs", "reflections", "outbox"], async () => {
       await db.habit_logs.clear();
       await db.sleep_logs.clear();
       await db.mood_logs.clear();
       await db.reflections.clear();
       await db.outbox.clear();
-    }
-  );
+      await db.sync_meta.where("table").anyOf(["habit_logs", "sleep_logs", "mood_logs", "reflections"]).delete();
+    });
   notifyDbChange("change");
 }
 
@@ -856,10 +911,21 @@ export async function exportAllData(): Promise<DailyOSExport> {
     mood_logs,
     reflections,
     // The cloud token must never end up in a backup file on shared storage.
-    settings: settings.filter((s) => s.key !== "turso_token" && s.key !== "turso_verified"),
+    settings: settings.filter((s) => !SECRET_KEYS.includes(s.key)),
     edit_passes,
     streak_freezes,
+    prefs: readPrefs(),
   };
+}
+
+export function readPrefs(): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (typeof window === "undefined" || !window.localStorage) return out;
+  for (const k of PREF_KEYS) {
+    const v = window.localStorage.getItem(k);
+    if (v !== null) out[k] = v;
+  }
+  return out;
 }
 
 export async function importAllData(data: DailyOSExport): Promise<void> {
@@ -867,16 +933,41 @@ export async function importAllData(data: DailyOSExport): Promise<void> {
     throw new Error("Invalid backup file: missing version field");
   }
 
-  await db.transaction("rw", [db.habits, db.habit_logs, db.sleep_logs, db.mood_logs, db.reflections, db.settings, db.edit_passes, db.streak_freezes, db.outbox], async () => {
-    if (data.habits?.length) await db.habits.bulkPut(data.habits);
-    if (data.habit_logs?.length) await db.habit_logs.bulkPut(data.habit_logs);
-    if (data.sleep_logs?.length) await db.sleep_logs.bulkPut(data.sleep_logs);
-    if (data.mood_logs?.length) await db.mood_logs.bulkPut(data.mood_logs);
-    if (data.reflections?.length) await db.reflections.bulkPut(data.reflections);
-    if (data.settings?.length) await db.settings.bulkPut(data.settings);
-    if (data.edit_passes?.length) await db.edit_passes.bulkPut(data.edit_passes);
-    if (data.streak_freezes?.length) await db.streak_freezes.bulkPut(data.streak_freezes);
+  await quietly(db, [...RECORD_STORES, "settings"], async () => {
+    for (const store of RECORD_STORES) {
+      const rows: any[] = (data as any)[store] ?? [];
+      if (!rows.length) continue;
+      const table = db.table(store);
+      const pk = table.schema.primKey.keyPath as string;
+      const prev = await db.sync_meta.bulkGet(rows.map((r) => `${store}|${r[pk]}`));
+      // mita hua record import se wapas aaye to wo naya badlav hai; baaki apna waqt rakhte hain
+      const stamped = rows.map((r, i) => ({
+        ...r,
+        updatedAt: prev[i]?.deleted ? nextStamp(prev[i]!.updatedAt) : recordStamp(r),
+      }));
+      await table.bulkPut(stamped);
+      await db.sync_meta.bulkPut(stamped.map((r: any) => metaRow(store, r[pk], r.updatedAt)));
+    }
+    const settings = (data.settings ?? []).filter((s) => !SECRET_KEYS.includes(s.key));
+    if (settings.length) {
+      await db.settings.bulkPut(settings);
+      await db.sync_meta.bulkPut(
+        settings.filter((s) => SYNC_SETTINGS.includes(s.key)).map((s) => metaRow("prefs", s.key, validIso(s.updatedAt, EPOCH)))
+      );
+    }
+    // jis deleted id ki row kahin nahi, uska sabse purana tombstone
+    for (const id of data.deletedHabitIds ?? []) {
+      if (!(await db.habits.get(id)) && !(await db.sync_meta.get(`habits|${id}`))) {
+        await db.sync_meta.put(metaRow("habits", id, EPOCH, true));
+      }
+    }
   });
+
+  if (data.prefs && typeof window !== "undefined" && window.localStorage) {
+    for (const k of PREF_KEYS) {
+      if (typeof data.prefs[k] === "string") window.localStorage.setItem(k, data.prefs[k]);
+    }
+  }
 
   if (data.deletedHabitIds && Array.isArray(data.deletedHabitIds)) {
     data.deletedHabitIds.forEach((id) => markHabitDeleted(id));
