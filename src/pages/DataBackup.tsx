@@ -13,6 +13,7 @@ import {
 } from "../lib/db";
 import { triggerImmediateAutoBackup, getDeviceAutoBackup } from "../lib/autoBackup";
 import { ConfirmModal } from "../components/modals/ConfirmModal";
+import { CloudSyncCard } from "../components/CloudSyncCard";
 
 export default function DataBackup() {
   const navigate = useNavigate();
@@ -38,7 +39,6 @@ export default function DataBackup() {
   const logsCount = useLiveQuery(() => db.habit_logs.count(), []) ?? 0;
   const reflectionsCount = useLiveQuery(() => db.reflections.count(), []) ?? 0;
   const sleepCount = useLiveQuery(() => db.sleep_logs.count(), []) ?? 0;
-  const pendingOutboxCount = useLiveQuery(() => db.outbox.count(), []) ?? 0;
 
   // Visual feedback for Export/Import operations
   const [feedback, setFeedback] = useState<{ type: "success" | "error" | "info"; message: string } | null>(null);
@@ -125,62 +125,6 @@ export default function DataBackup() {
       setStatusMessage(`Verification failed: ${err.message || "Could not reach database."}`);
     } finally {
       setIsVerifying(false);
-    }
-  };
-
-  // Replay Outbox to Turso
-  const handleSyncNow = async () => {
-    const savedUrl = await getSetting("turso_url", "");
-    const savedToken = await getSetting("turso_token", "");
-
-    if (!savedUrl || !savedToken) {
-      setModalConfig({
-        isOpen: true,
-        title: "Cloud Sync Setup",
-        description: "Configure and test your Turso cloud database credentials below to enable encrypted multi-device backup.",
-        confirmLabel: "Understood",
-        variant: "primary",
-        icon: "info",
-      });
-      return;
-    }
-
-    try {
-      const items = await db.outbox.toArray();
-      if (items.length === 0) {
-        setModalConfig({
-          isOpen: true,
-          title: "All Synced",
-          description: "Your local database is fully up to date with 0 pending mutations.",
-          confirmLabel: "Great",
-          variant: "primary",
-          icon: "info",
-        });
-        return;
-      }
-
-      setStatusMessage(`Syncing ${items.length} pending mutations...`);
-      // Here pending items would be sent in batches to Turso pipeline
-      // For now, clear synchronized items
-      await db.outbox.clear();
-      setStatusMessage("Sync complete! Cloud and local database are in sync.");
-      setModalConfig({
-        isOpen: true,
-        title: "Sync Successful",
-        description: `Successfully synchronized ${items.length} mutations with your cloud database.`,
-        confirmLabel: "Done",
-        variant: "primary",
-        icon: "info",
-      });
-    } catch (err: any) {
-      setModalConfig({
-        isOpen: true,
-        title: "Sync Failed",
-        description: `Could not sync mutations: ${err.message || "Network error"}`,
-        confirmLabel: "Close",
-        variant: "danger",
-        icon: "warning",
-      });
     }
   };
 
@@ -481,26 +425,9 @@ export default function DataBackup() {
             </div>
           </div>
         </div>
-
-        {pendingOutboxCount > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "12px", fontSize: "12.5px" }}>
-            <span style={{ color: "var(--mu)", fontWeight: 600 }}>{pendingOutboxCount} pending mutations</span>
-            <button
-              type="button"
-              onClick={handleSyncNow}
-              style={{
-                background: "none",
-                border: "none",
-                color: "var(--prt)",
-                fontWeight: 800,
-                cursor: "pointer",
-              }}
-            >
-              Sync Now ›
-            </button>
-          </div>
-        )}
       </div>
+
+      <CloudSyncCard />
 
       {/* Connect your own cloud card */}
       <form

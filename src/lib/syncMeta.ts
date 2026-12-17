@@ -56,6 +56,10 @@ export function nextStamp(prev?: string): string {
 
 const quietTransactions = new WeakSet<object>();
 
+/** user ke likhe badlav ke baad (sync ko jagane ke liye) */
+export const localWriteListeners = new Set<() => void>();
+const wrote = () => localWriteListeners.forEach((l) => l());
+
 /** Is transaction ke writes na stamp honge na outbox/tombstone me jayenge (sync apply, import, clear). */
 export function quietly<T>(db: Dexie, tables: string[], fn: () => Promise<T>): Promise<T> {
   return db.transaction("rw", [...new Set([...tables, "sync_meta"])], async () => {
@@ -114,6 +118,7 @@ function trackedTable(down: DBCore, store: string, inner: DBCoreTable): DBCoreTa
         await write(
           values.flatMap((v, i) => (res.failures[i] || !inScope(keys[i]) ? [] : [metaRow(metaTable, keys[i], v.updatedAt)]))
         );
+        wrote();
         return res;
       }
 
@@ -130,6 +135,7 @@ function trackedTable(down: DBCore, store: string, inner: DBCoreTable): DBCoreTa
       const wanted = keys.filter(inScope);
       const prev = await read(wanted);
       await write(wanted.map((k, i) => metaRow(metaTable, k, nextStamp(prev[i]?.updatedAt), true)));
+      wrote();
       return res;
     },
   };

@@ -153,6 +153,16 @@ describe("sync engine", () => {
     expect(server.rows("habit_reflections")[0].data.content).toBe("naya");
   });
 
+  it("clear ke baad bacha hua purana cursor naye link par kaam nahi aata", async () => {
+    const a = await device();
+    await a.db.habits.put(habit("h1"));
+    await a.sync();
+    const b = await device();
+    await b.db.sync_meta.put({ id: "_state|cursor:habits", table: "_state", key: "cursor:habits", updatedAt: "", deleted: false, dirty: 0, value: "2099-01-01T00:00:00.000Z" });
+    await b.sync();
+    expect(await b.db.habits.get("h1")).toBeDefined();
+  });
+
   it("token/url kabhi cloud me nahi", async () => {
     const a = await device();
     await a.db.settings.put({ key: "turso_token", value: "FAKE-TOKEN" });

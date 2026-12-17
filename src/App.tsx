@@ -8,6 +8,7 @@ import { queryClient as qc } from "./lib/queryClient";
 import { initDatabase, purgeLegacyStorage, db, type MoodLog } from "./lib/db";
 import { checkAndRestoreAutoBackup } from "./lib/autoBackup";
 import { quietly } from "./lib/syncMeta";
+import { initCloudSync } from "./lib/cloudSync";
 import { BottomNav as BottomNavPrimitive } from "./components/primitives/BottomNav";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
@@ -106,8 +107,9 @@ export default function App() {
     ).catch(() => {});
     initDatabase()
       .then(() => {
-        checkAndRestoreAutoBackup().catch(() => {});
+        return checkAndRestoreAutoBackup().catch(() => {});
       })
+      .then(() => initCloudSync())
       .catch(() => {});
 
     // Notify native Android splash overlay that React has mounted and painted

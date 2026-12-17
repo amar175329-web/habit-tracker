@@ -229,7 +229,7 @@ export async function syncOnce(
     }
     if (!link) {
       // login se pehle ke delete cloud par lagu nahi honge
-      await db.sync_meta.filter((m) => m.deleted).delete();
+      await db.sync_meta.filter((m) => m.deleted || m.table === "_state").delete();
       await setState(db, "link", userId);
     }
   });
