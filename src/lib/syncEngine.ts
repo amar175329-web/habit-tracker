@@ -59,16 +59,18 @@ function mergeJson(cloud: string, local: string): string {
 }
 
 /** localStorage ke badlav pakdo (Dexie middleware unhe nahi dekh sakta) */
-async function scanPrefs(db: DailyOSDatabase, storage: PrefStorage, merged: boolean): Promise<void> {
-  for (const key of PREF_KEYS) {
-    const value = storage.getItem(key);
-    if (value === null) continue;
-    const m = await db.sync_meta.get(`prefs|${key}`);
-    if (m && m.value === value) continue;
-    // merge se pehle EPOCH: cloud me value ho to wahi jeete
-    const stamp = merged ? nextStamp(m?.updatedAt) : m?.updatedAt ?? EPOCH;
-    await db.sync_meta.put({ ...metaRow("prefs", key, stamp), value });
-  }
+export async function scanPrefs(db: DailyOSDatabase, storage: PrefStorage = localStorage): Promise<void> {
+  await db.transaction("rw", db.sync_meta, async () => {
+    const merged = !!(await state(db, "merged"));
+    for (const key of PREF_KEYS) {
+      const m = await db.sync_meta.get(`prefs|${key}`);
+      const value = storage.getItem(key);
+      if (value === null || m?.value === value) continue;
+      // merge se pehle EPOCH: cloud me value ho to wahi jeete
+      const stamp = merged ? nextStamp(m?.updatedAt) : m?.updatedAt ?? EPOCH;
+      await db.sync_meta.put({ ...metaRow("prefs", key, stamp), value });
+    }
+  });
 }
 
 async function apply(
@@ -188,7 +190,7 @@ async function push(
   let pushed = 0;
   let changed = 0;
   for (let i = 0; i < dirty.length; i += 200) {
-    const rows = [];
+    const rows: NonNullable<Awaited<ReturnType<typeof outgoing>>>[] = [];
     for (const m of dirty.slice(i, i + 200)) {
       const row = await outgoing(db, m, userId);
       if (row) rows.push(row);
@@ -234,7 +236,7 @@ export async function syncOnce(
     }
   });
   const merged = !!(await state(db, "merged"));
-  await scanPrefs(db, storage, merged);
+  await scanPrefs(db, storage);
 
   let pulled = 0;
   let pushed = 0;

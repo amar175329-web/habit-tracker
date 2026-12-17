@@ -87,6 +87,21 @@ describe("step 2: updatedAt aur tombstone", () => {
     expect(await meta("habit_logs|a_2026-08-03")).toMatchObject({ deleted: true, dirty: 1 });
   });
 
+  it("backup restore karna naya badlav hai; jo same hai uska waqt nahi badalta", async () => {
+    await saveHabit(habit("a"));
+    await saveHabit(habit("b"));
+    const file = await exportAllData();
+    await new Promise((r) => setTimeout(r, 5));
+    await deleteHabit("a"); // archive
+    const archived = (await db.habits.get("a"))!.updatedAt!;
+    const same = (await db.habits.get("b"))!.updatedAt!;
+    await importAllData(file);
+    const restored = (await db.habits.get("a"))!;
+    expect(restored.isActive).toBe(true);
+    expect(restored.updatedAt! > archived).toBe(true);
+    expect((await db.habits.get("b"))!.updatedAt).toBe(same);
+  });
+
   it("Clear all data sirf is device ka: koi tombstone nahi", async () => {
     await saveHabit(habit("a"));
     await clearAllData();
@@ -122,8 +137,9 @@ describe("step 2: updatedAt aur tombstone", () => {
     expect(await metas.get("habit_logs|h1_2026-08-03")).toMatchObject({ dirty: 1, updatedAt: "2026-08-03T10:00:00.000Z" });
     // purana delete-mark (row nahi): sabse purana tombstone, doosre device ka zinda data na mite
     expect(await metas.get("habits|gone")).toMatchObject({ deleted: true, updatedAt: "1970-01-01T00:00:00.000Z" });
-    expect(localStorage.getItem("habit_sync_pre_v3_backup")).toContain("nakli note");
-    expect(localStorage.getItem("habit_sync_pre_v3_backup")).not.toContain("FAKE-TOKEN");
+    const backup = (await metas.get("_backup|pre_v3")).value;
+    expect(backup).toContain("nakli note");
+    expect(backup).not.toContain("FAKE-TOKEN");
     next.close();
   });
 });

@@ -33,7 +33,7 @@ describe("cloud sync controller", () => {
     await settled();
     expect(server.rows("habit_habits")).toHaveLength(1);
     expect(getCloudState()).toMatchObject({ email: "a@example.test", status: "idle", error: null, pending: 0 });
-    expect(localStorage.getItem("habit_sync_pre_merge_backup")).toContain("Gym");
+    expect((await db.sync_meta.get("_backup|pre_merge"))?.value).toContain("Gym");
   });
 
   it("fail hone par error dikhta hai, badlav pending rehte hain, outbox saaf nahi hota", async () => {
@@ -67,6 +67,30 @@ describe("cloud sync controller", () => {
     expect(await syncNow()).toBe(false);
     expect(server.rows("habit_habits")[0].deleted).toBe(false);
     expect(await db.habits.count()).toBe(0);
+  });
+
+  it("offline badle pref ko badalne ke waqt ka stamp milta hai, sync ke waqt ka nahi", async () => {
+    await signIn("a@example.test", "nakli-pass", true);
+    await settled();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    localStorage.setItem("habbitrack_reminder_settings", "{}");
+    expect(await syncNow()).toBe(false);
+    expect(await db.sync_meta.get("prefs|habbitrack_reminder_settings")).toMatchObject({ value: "{}", dirty: 1 });
+  });
+
+  it("cloud se aayi theme native Android ko bhi milti hai", async () => {
+    const setTheme = vi.fn();
+    (window as any).AndroidTheme = { setTheme };
+    const other = server.client();
+    await other.auth.signUp({ email: "a@example.test", password: "nakli-pass" });
+    const uid = (await other.auth.getSession()).data.session!.user.id;
+    await (other.from("habit_prefs") as any).upsert([
+      { user_id: uid, key: "theme", data: { value: "dark" }, updated_at: "2026-08-01T00:00:00.000Z", deleted: false },
+    ]);
+    await signIn("a@example.test", "nakli-pass");
+    await settled();
+    expect(setTheme).toHaveBeenCalledWith("dark");
+    delete (window as any).AndroidTheme;
   });
 
   it("galat password ka message", async () => {

@@ -194,19 +194,18 @@ const validIso = (...candidates: unknown[]): string => {
 /** purane record ka updatedAt: apna, warna archive/create/use ka waqt, warna abhi */
 const recordStamp = (r: any): string => validIso(r.updatedAt, r.archivedAt, r.createdAt, r.used_at);
 
+const sameRecord = (a: any, b: any): boolean => {
+  const flat = (r: any) => JSON.stringify(Object.keys(r).filter((k) => k !== "updatedAt" && r[k] !== undefined).sort().map((k) => [k, r[k]]));
+  return flat(a) === flat(b);
+};
+
 async function migrateToV3(tx: any): Promise<void> {
   const data: Record<string, any[]> = {};
   for (const store of [...RECORD_STORES, "settings"]) data[store] = await tx.table(store).toArray();
 
-  try {
-    // update se pehle ka snapshot (best effort: storage bhara ho to chhod do)
-    localStorage.setItem(
-      "habit_sync_pre_v3_backup",
-      JSON.stringify({ version: 1, ...data, settings: data.settings.filter((s) => !SECRET_KEYS.includes(s.key)) })
-    );
-  } catch {}
-
-  const metas: SyncMeta[] = [];
+  // update se pehle ka snapshot, IndexedDB me (localStorage ka quota chhota hai)
+  const snapshot = { version: 1, ...data, settings: data.settings.filter((s) => !SECRET_KEYS.includes(s.key)) };
+  const metas: SyncMeta[] = [{ ...metaRow("_backup", "pre_v3", EPOCH, false, 0), value: JSON.stringify(snapshot) }];
   for (const store of RECORD_STORES) {
     const pk = tx.table(store).schema.primKey.keyPath as string;
     const rows = data[store].map((r) => ({ ...r, updatedAt: recordStamp(r) }));
@@ -280,10 +279,11 @@ export async function deduplicateHabits(): Promise<void> {
  */
 export async function initDatabase(seedZero = true): Promise<void> {
   const count = await db.habits.count();
+  const linked = !!(await db.sync_meta.get("_state|link"));
   if (count === 0 && !seedZero) {
     const nowIso = getLocalIsoString();
     await db.habits.bulkAdd(DEFAULT_HABITS.map((h) => ({ ...h, createdAt: nowIso })));
-  } else if (count > 0) {
+  } else if (count > 0 && !linked) {
     // Fix legacy starter habits seeded with hardcoded 2026-10-01 createdAt when user has no logs before today
     const today = getLocalTodayStr();
     const priorLogs = await db.habit_logs.where("date").below(today).count();
@@ -298,7 +298,7 @@ export async function initDatabase(seedZero = true): Promise<void> {
     }
   }
   // cloud se jude device par auto-dedup band: merge ke baad koi habit apne aap chhupni nahi chahiye
-  if (!(await db.sync_meta.get("_state|link"))) await deduplicateHabits().catch(() => {});
+  if (!linked) await deduplicateHabits().catch(() => {});
 }
 
 /**
@@ -940,11 +940,16 @@ export async function importAllData(data: DailyOSExport): Promise<void> {
       const table = db.table(store);
       const pk = table.schema.primKey.keyPath as string;
       const prev = await db.sync_meta.bulkGet(rows.map((r) => `${store}|${r[pk]}`));
-      // mita hua record import se wapas aaye to wo naya badlav hai; baaki apna waqt rakhte hain
-      const stamped = rows.map((r, i) => ({
-        ...r,
-        updatedAt: prev[i]?.deleted ? nextStamp(prev[i]!.updatedAt) : recordStamp(r),
-      }));
+      const mine = await table.bulkGet(rows.map((r) => r[pk]));
+      // jo yahan mita ya alag hai, use file se wapas lana naya badlav hai (warna cloud ise palat dega);
+      // jo same hai ya yahan tha hi nahi, wo apna waqt rakhta hai
+      const stamped = rows.map((r, i) => {
+        const differs = mine[i] && !sameRecord(mine[i], r);
+        const updatedAt = prev[i]?.deleted || differs
+          ? nextStamp(prev[i]?.updatedAt)
+          : mine[i]?.updatedAt ?? recordStamp(r);
+        return { ...r, updatedAt };
+      });
       await table.bulkPut(stamped);
       await db.sync_meta.bulkPut(stamped.map((r: any) => metaRow(store, r[pk], r.updatedAt)));
     }

@@ -2,7 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { db, exportAllData, notifyDbChange, setCachedHabits, getDeletedHabitIds, subscribeDbChange } from "./db";
 import { localWriteListeners } from "./syncMeta";
-import { setState, syncOnce } from "./syncEngine";
+import { scanPrefs, setState, syncOnce } from "./syncEngine";
 import { supabase } from "./supabaseClient";
 
 export interface CloudState {
@@ -62,6 +62,7 @@ export function syncNow(): Promise<boolean> {
 async function run(): Promise<boolean> {
   const user = userId;
   if (!client || !user) return false;
+  await scanPrefs(db); // offline ho tab bhi, taaki waqt badlav ke paas ka rahe
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     set({ status: "offline", error: "You are offline. Changes are saved on this device and will sync later.", pending: await pendingCount() });
     return false;
@@ -70,7 +71,9 @@ async function run(): Promise<boolean> {
   set({ status: "syncing", error: null });
   try {
     if (!(await db.sync_meta.get("_state|merged"))) await snapshotBeforeMerge();
+    const theme = localStorage.getItem("theme");
     const { pulled } = await syncOnce(db, client, user);
+    applyNativeTheme(theme);
     if (pulled) await refreshScreens();
     if (userId !== user) return false; // beech me logout / clear
     const lastSynced = new Date().toISOString();
@@ -86,13 +89,19 @@ async function run(): Promise<boolean> {
   }
 }
 
-/** pehle merge se pehle is device ke data ki ek copy (best effort) */
+/** pehle merge se pehle is device ke data ki ek copy, IndexedDB me */
 async function snapshotBeforeMerge() {
-  try {
-    if (!localStorage.getItem("habit_sync_pre_merge_backup")) {
-      localStorage.setItem("habit_sync_pre_merge_backup", JSON.stringify(await exportAllData()));
-    }
-  } catch {}
+  if (await db.sync_meta.get("_backup|pre_merge")) return;
+  await db.sync_meta.put({
+    id: "_backup|pre_merge", table: "_backup", key: "pre_merge",
+    updatedAt: new Date().toISOString(), deleted: false, dirty: 0, value: JSON.stringify(await exportAllData()),
+  });
+}
+
+/** Android app har launch par native theme padhta hai, isliye cloud wali theme wahan bhi likho */
+function applyNativeTheme(before: string | null) {
+  const theme = localStorage.getItem("theme");
+  if (theme && theme !== before) (window as any).AndroidTheme?.setTheme?.(theme === "dark" ? "dark" : "light");
 }
 
 async function refreshScreens() {
@@ -126,7 +135,10 @@ export async function initCloudSync(c: SupabaseClient | null = supabase): Promis
     setTimeout(() => void onSession(session as any), 0);
   });
   const soon = () => userId && !failures && schedule(3000);
-  const wake = () => userId && void syncNow();
+  const note = () => void scanPrefs(db).catch(() => {});
+  const wake = () => (userId ? void syncNow() : note());
+  note();
+  const prefsTimer = setInterval(note, 15_000);
   localWriteListeners.add(soon);
   const interval = setInterval(wake, 5 * 60_000); // localStorage wali settings ke liye
   window.addEventListener("online", wake);
@@ -139,6 +151,7 @@ export async function initCloudSync(c: SupabaseClient | null = supabase): Promis
     () => data.subscription.unsubscribe(),
     () => localWriteListeners.delete(soon),
     () => clearInterval(interval),
+    () => clearInterval(prefsTimer),
     () => window.removeEventListener("online", wake),
     () => document.removeEventListener("visibilitychange", wake),
     unsubscribeDb,
@@ -154,7 +167,7 @@ export function stopCloudSync() {
   userId = null;
   failures = 0;
   again = false;
-  current = OFF;
+  set(OFF);
 }
 
 /** null = ho gaya; warna dikhane layak message */

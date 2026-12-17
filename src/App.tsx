@@ -102,9 +102,11 @@ export default function App() {
     purgeLegacyStorage();
     // Clean up any legacy unconfirmed auto-seeded default mood logs
     // quietly: ye safai is device ki hai, cloud par delete nahi banta
-    quietly(db, ["mood_logs"], () =>
-      db.mood_logs.filter((m: MoodLog) => !m.changeCount || m.changeCount === 0).delete()
-    ).catch(() => {});
+    // cloud se jude device par nahi: warna ye device baaki devices se alag ho jata
+    quietly(db, ["mood_logs"], async () => {
+      if (await db.sync_meta.get("_state|link")) return;
+      await db.mood_logs.filter((m: MoodLog) => !m.changeCount || m.changeCount === 0).delete();
+    }).catch(() => {});
     initDatabase()
       .then(() => {
         return checkAndRestoreAutoBackup().catch(() => {});
